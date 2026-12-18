@@ -143,7 +143,7 @@ export function buildAmXml(doc, options = {}) {
 
   const header = `<?xml version="1.0" encoding="UTF-8"?>
 <!-- Created by Studio Trace — Alight Motion XML export
-     format ffver="106" · ${xmlEscape(doc.stats && doc.stats.engineName ? doc.stats.engineName : 'HzzTrace v1')}
+     format ffver="106" · ${xmlEscape(doc.stats && doc.stats.engineName ? doc.stats.engineName : 'HzzTrace')}
      NOTE: vector parts are imported (custom) shapes using <parameter><contour/></parameter>. -->`;
 
   const sceneAttrs = [
