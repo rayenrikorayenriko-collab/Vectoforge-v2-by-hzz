@@ -135,6 +135,11 @@ export function validateAmXml(xml) {
       } else if (child.name === 'effect') {
         if (!child.attrs.id) errors.push(`${ctx} <effect> missing id`);
         if (child.attrs.locallyApplied === undefined) warnings.push(`${ctx} effect "${child.attrs.id}" missing locallyApplied`);
+      } else if (child.name === 'path') {
+        // imported (custom) shape outline: <path d="..."/> or nested <contour>
+        const contours = child.children.filter((k) => k.name === 'contour');
+        if (child.attrs.d === undefined && contours.length === 0) warnings.push(`${ctx} <path> has neither d nor contours`);
+        for (const c of contours) if (c.attrs.d === undefined) warnings.push(`${ctx} <contour> missing d`);
       } else if (child.name === 'contour') {
         // imported-shape outline: either d="..." or knot children
         if (child.attrs.d === undefined && !child.children.some((k) => k.name === 'knot')) warnings.push(`${ctx} <contour> has neither d nor knots`);
