@@ -2,14 +2,21 @@
   "schema": "studio-trace-registry/1",
   "engines": [
     {
-      "id": "hzztrace",
-      "name": "HzzTrace",
-      "version": "1.0.0",
-      "description": "Adaptive color-segmentation tracer with marching-squares contours, cubic Bezier fitting, corner preservation, subpixel refinement and gradient detection. Built-in default engine.",
-      "author": "Studio Trace",
-      "file": "HzzTrace/js/hzztrace.js",
-      "builtin": true,
-      "capabilities": ["solid-color", "linear-gradient", "radial-gradient", "multi-color", "transparency", "text", "holes", "corners"]
+          id: 'hzztrace-v1',
+    name: 'HzzTrace',
+    version: VERSION,
+    description: 'Adaptive color-segmentation tracer with marching-squares contours, cubic Bézier fitting, shape/corner preservation, subpixel refinement and gradient detection.',
+    capabilities: ['solid-color', 'linear-gradient', 'radial-gradient', 'multi-color', 'transparency', 'text', 'holes', 'corners'],
+    defaults: {
+      colors: 12,
+      detail: 0.9,
+      curveError: 1.4,
+      cornerAngle: 62,
+      alphaThreshold: 16,
+      minArea: 6,
+      maxDim: 1400,
+      gradients: true,
+      smooth: true.
     },
     {
       "id": "silhouette-v1",
