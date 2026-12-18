@@ -1,0 +1,21 @@
+{
+  "schema": "studio-trace-engines/1",
+  "generated": "2026-12-18T09:24:21.758Z",
+  "engines": [
+    {
+      "id": "HzzTrace",
+      "name": "HzzTrace",
+      "file": "HzzTrace/js/hzztrace.js"
+    },
+    {
+      "id": "NamaEngine",
+      "name": "NamaEngine",
+      "file": "NamaEngine/js/nama-engine.js"
+    },
+    {
+      "id": "Silhouette",
+      "name": "Silhouette",
+      "file": "Silhouette/js/silhouette.js"
+    }
+  ]
+}
