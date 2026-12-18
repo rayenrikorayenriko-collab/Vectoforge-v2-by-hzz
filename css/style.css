@@ -282,8 +282,6 @@ input[type="range"] { flex: 1; accent-color: var(--accent); }
 .modal-body section + section { margin-top: 18px; }
 .modal-body h3 { margin: 0 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.5px; color: var(--ink-2); }
 .modal-foot { padding: 10px 16px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; }
-.steps { margin: 6px 0 0; padding-left: 18px; }
-.steps li { margin: 4px 0; }
 
 .engine-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
 .engine-card {
