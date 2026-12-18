@@ -1,11 +1,18 @@
+
+
 {
   "schema": "studio-trace-engines/1",
-  "generated": "2026-12-18T10:04:36.616Z",
+  "generated": "2026-12-19T00:00:00.000Z",
   "engines": [
     {
       "id": "HzzTrace",
       "name": "HzzTrace",
       "file": "HzzTrace/js/hzztrace.js"
+    },
+    {
+      "id": "HzzTraceV2",
+      "name": "HzzTrace V2",
+      "file": "HzzTracev2/js/hzztrace-v2.js"
     }
   ]
 }
