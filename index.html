@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Studio Trace — Precision Image to SVG &amp; Alight Motion Studio</title>
+<meta name="description" content="Studio Trace — professional image to SVG tracer with the HzzTrace v1 engine and Alight Motion XML export.">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="app-header">
+  <div class="brand">
+    <img class="brand-mark" src="assets/icon.svg" alt="" width="22" height="22">
+    <span class="brand-name">Studio Trace</span>
+  </div>
+  <input id="projectName" class="project-name" type="text" value="Untitled" spellcheck="false" aria-label="Project name" title="Project name (used for export filenames)">
+  <div class="header-actions">
+    <button id="btnSettings" class="btn ghost">Settings</button>
+    <div class="menu-wrap">
+      <button id="btnExport" class="btn primary">Export</button>
+      <div id="exportMenu" class="menu hidden">
+        <button class="menu-item" data-act="svg">Export SVG</button>
+        <button class="menu-item" data-act="xml">Export Alight Motion XML</button>
+        <span class="menu-note">XML groups objects automatically (export only)</span>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="toolbar" role="toolbar" aria-label="Tools">
+  <button id="btnImport" class="btn">Import Image</button>
+  <button id="btnTrace" class="btn">Trace</button>
+  <button id="btnTraceText" class="btn" title="Trace letter outlines to vector paths (holes preserved)">Trace Text</button>
+  <button id="btnSplit" class="btn" title="Select and edit individual objects">Split Objects</button>
+  <span class="divider"></span>
+  <button id="btnUndo" class="btn icon" title="Undo">Undo</button>
+  <button id="btnRedo" class="btn icon" title="Redo">Redo</button>
+  <span class="divider"></span>
+  <div class="seg" role="group" aria-label="Preview mode">
+    <button data-view="original" class="seg-btn">Original</button>
+    <button data-view="vector" class="seg-btn">Vector</button>
+    <button data-view="both" class="seg-btn active">Both</button>
+  </div>
+  <span class="divider"></span>
+  <button id="btnFit" class="btn icon" title="Fit to view">Fit</button>
+  <button id="btnZoomOut" class="btn icon" title="Zoom out">&minus;</button>
+  <span id="zoomLabel" class="zoom-label">100%</span>
+  <button id="btnZoomIn" class="btn icon" title="Zoom in">+</button>
+  <span class="spacer"></span>
+  <button id="btnExportSvg" class="btn">Export SVG</button>
+  <button id="btnExportXml" class="btn">Export XML</button>
+</div>
+
+<div class="workspace">
+  <section class="stage" id="stage">
+    <div class="holder" id="holder">
+      <div class="layer" id="layerOrig"><canvas id="origCanvas"></canvas></div>
+      <div class="layer" id="layerVector"><div id="svgWrap" class="svg-wrap"></div></div>
+    </div>
+    <div class="empty-hint" id="emptyHint">
+      <div class="empty-icon">◫</div>
+      <p class="empty-title">Import an image to begin</p>
+      <button class="btn" id="btnImport2">Import Image</button>
+      <p class="hint-dim">or drop an image here · processed locally, never uploaded</p>
+    </div>
+  </section>
+
+  <aside class="panel" id="objectsPanel" aria-hidden="true">
+    <div class="panel-head">
+      <span id="panelTitle">Objects</span>
+      <button id="btnPanelClose" class="btn icon" title="Close">×</button>
+    </div>
+    <div class="panel-tools">
+      <div class="field"><label>Name</label><input id="objName" type="text" spellcheck="false" placeholder="—"></div>
+      <div class="field">
+        <label>Fill</label>
+        <div class="row">
+          <input id="fillColor" type="color" value="#ffffff" title="Fill colour">
+          <input id="fillOpacity" type="range" min="0" max="1" step="0.01" value="1" title="Fill opacity">
+        </div>
+      </div>
+      <div class="btn-grid">
+        <button id="btnMerge" class="btn">Merge</button>
+        <button id="btnGroup" class="btn">Group</button>
+        <button id="btnUngroup" class="btn">Ungroup</button>
+        <button id="btnDelete" class="btn danger">Delete</button>
+        <button id="btnFront" class="btn">To Front</button>
+        <button id="btnBack" class="btn">To Back</button>
+      </div>
+    </div>
+    <div class="object-list" id="objectList"></div>
+  </aside>
+</div>
+
+<footer class="statusbar">
+  <span id="statusEngine">Engine: —</span>
+  <span class="dot">·</span>
+  <span id="statusStats">No trace yet</span>
+  <span class="spacer"></span>
+  <span id="statusMsg" class="status-msg"></span>
+  <div class="progress" id="progress"><div class="progress-bar" id="progressBar"></div></div>
+</footer>
+
+<input id="fileInput" type="file" accept="image/*" hidden>
+
+<div class="overlay hidden" id="settingsModal">
+  <div class="modal">
+    <div class="modal-head"><h2>Settings</h2><button class="btn icon" data-close title="Close">×</button></div>
+    <div class="modal-body">
+      <section>
+        <h3>Studio Trace Engine Manager</h3>
+        <p class="hint-dim">Engines are loaded and validated from <code>Engine/registry.json</code>. Modules that fail validation are marked unavailable and can never be selected.</p>
+        <div id="engineList" class="engine-list"></div>
+        <div class="row-between">
+          <button id="btnReloadRegistry" class="btn">Reload Registry</button>
+          <span id="registryStatus" class="hint-dim"></span>
+        </div>
+      </section>
+      <section>
+        <h3>Engine options</h3>
+        <div id="engineOptions" class="options"></div>
+      </section>
+      <section>
+        <h3>Add your own engine</h3>
+        <ol class="hint-dim steps">
+          <li>Create <code>Engine/YourEngine/js/your-engine.js</code> and <code>export default</code> the engine contract.</li>
+          <li>Register it in <code>Engine/registry.json</code>.</li>
+          <li>Commit &amp; push to GitHub — it appears here.</li>
+        </ol>
+      </section>
+    </div>
+    <div class="modal-foot"><button class="btn primary" data-close>Done</button></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="reportModal">
+  <div class="modal">
+    <div class="modal-head"><h2 id="reportTitle">Validation</h2><button class="btn icon" data-close title="Close">×</button></div>
+    <div class="modal-body"><div id="reportBody"></div></div>
+    <div class="modal-foot"><button class="btn primary" data-close>Close</button></div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
