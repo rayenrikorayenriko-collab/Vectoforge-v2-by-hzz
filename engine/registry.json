@@ -2,8 +2,8 @@
   "schema": "studio-trace-registry/1",
   "engines": [
     {
-      "id": "hzztrace-v1",
-      "name": "HzzTrace v1",
+      "id": "hzztrace",
+      "name": "HzzTrace",
       "version": "1.0.0",
       "description": "Adaptive color-segmentation tracer with marching-squares contours, cubic Bezier fitting, corner preservation, subpixel refinement and gradient detection. Built-in default engine.",
       "author": "Studio Trace",
@@ -12,8 +12,8 @@
       "capabilities": ["solid-color", "linear-gradient", "radial-gradient", "multi-color", "transparency", "text", "holes", "corners"]
     },
     {
-      "id": "silhouette-v1",
-      "name": "Silhouette v1",
+      "id": "silhouette",
+      "name": "Silhouette",
       "version": "1.0.0",
       "description": "Single-colour silhouette tracer. Thresholds alpha or luminance and fits polygon or smooth spline paths. A minimal reference engine that shows how to add your own.",
       "author": "Studio Trace",
