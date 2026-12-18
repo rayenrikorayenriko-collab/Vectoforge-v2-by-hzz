@@ -111,24 +111,16 @@
     <div class="modal-body">
       <section>
         <h3>Studio Trace Engine Manager</h3>
-        <p class="hint-dim">Engines are loaded and validated from <code>Engine/registry.json</code>. Modules that fail validation are marked unavailable and can never be selected.</p>
+        <p class="hint-dim">Engines are detected automatically from the <code>Engine/</code> folder — each engine is a folder such as <code>Engine/your-engine/js/your-engine.js</code>. Every module is imported and validated before it appears here; a module that fails to load is shown as unavailable and can never be selected.</p>
         <div id="engineList" class="engine-list"></div>
         <div class="row-between">
-          <button id="btnReloadRegistry" class="btn">Reload Registry</button>
-          <span id="registryStatus" class="hint-dim"></span>
+          <button id="btnScanEngines" class="btn">Rescan engines</button>
+          <span id="scanStatus" class="hint-dim"></span>
         </div>
       </section>
       <section>
         <h3>Engine options</h3>
         <div id="engineOptions" class="options"></div>
-      </section>
-      <section>
-        <h3>Add your own engine</h3>
-        <ol class="hint-dim steps">
-          <li>Create <code>Engine/YourEngine/js/your-engine.js</code> and <code>export default</code> the engine contract.</li>
-          <li>Register it in <code>Engine/registry.json</code>.</li>
-          <li>Commit &amp; push to GitHub — it appears here.</li>
-        </ol>
       </section>
     </div>
     <div class="modal-foot"><button class="btn primary" data-close>Done</button></div>
