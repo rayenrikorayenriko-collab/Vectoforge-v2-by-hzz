@@ -528,7 +528,7 @@ function renderEngines() {
   const activeId = engineManager.activeId;
   if (!engineManager.engines.length) {
     const notes = engineManager.notes.length ? `<p class="engine-desc">${svgEscape(engineManager.notes.join(' '))}</p>` : '';
-    list.innerHTML = `<p class="hint-dim">No engine found. Drop a folder in <code>Engine/your-engine/js/your-engine.js</code> and reload.</p>${notes}`;
+    list.innerHTML = `<p class="hint-dim">No engine found. Drop a folder in <code>engine/your-engine/js/your-engine.js</code> and reload.</p>${notes}`;
     return;
   }
   list.innerHTML = engineManager.engines.map((e) => {
