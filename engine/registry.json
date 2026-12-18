@@ -2,8 +2,8 @@
   "schema": "studio-trace-registry/1",
   "engines": [
     {
-      "id": "hzztrace-v1",
-      "name": "HzzTrace v1",
+      "id": "hzztrace",
+      "name": "HzzTrace",
       "version": "1.0.0",
       "description": "Adaptive color-segmentation tracer with marching-squares contours, cubic Bezier fitting, corner preservation, subpixel refinement and gradient detection. Built-in default engine.",
       "author": "Studio Trace",
