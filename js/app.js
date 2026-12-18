@@ -48,7 +48,7 @@ async function init() {
   engineManager.onChange(() => { updateEngineStatus(); });
 
   try {
-    await engineManager.loadRegistry();
+    await engineManager.discover();
     const active = engineManager.getActive();
     if (active) {
       try { await engineManager.loadEngine(active.id); } catch (e) { /* shown in Settings */ }
@@ -57,9 +57,11 @@ async function init() {
     updateEngineStatus();
     renderEngines();
     renderOptions();
+    const scan = $('scanStatus');
+    if (scan) scan.textContent = describeScan();
   } catch (err) {
-    setStatus('Registry error: ' + err.message);
-    toast('Could not load engine registry');
+    setStatus('Engine scan error: ' + err.message);
+    toast('Could not scan engines');
   }
 
   renderVector();
@@ -99,7 +101,7 @@ function wireUi() {
     ov.addEventListener('click', (e) => { if (e.target === ov) closeOverlays(); });
     ov.querySelectorAll('[data-close]').forEach((b) => { b.onclick = closeOverlays; });
   });
-  $('btnReloadRegistry').onclick = reloadRegistry;
+  $('btnScanEngines').onclick = rescanEngines;
 
   // object edit tools
   $('objName').onchange = () => { const o = objects.getSelected()[0]; if (o) objects.renameObject(o.id, $('objName').value.trim() || o.name); };
@@ -513,12 +515,22 @@ function closeOverlays() { document.querySelectorAll('.overlay').forEach((o) => 
 // ---------------------------------------------------------------------------
 // settings (Engine Manager UI)
 // ---------------------------------------------------------------------------
-function openSettings() { $('settingsModal').classList.remove('hidden'); $('engineList') && renderEngines(); }
+function openSettings() {
+  $('settingsModal').classList.remove('hidden');
+  renderEngines();
+  // import + validate every discovered engine so the status shown is real
+  engineManager.validateAll().then(() => { renderEngines(); renderOptions(); updateEngineStatus(); });
+}
 
 function renderEngines() {
   const list = $('engineList');
   if (!list) return;
   const activeId = engineManager.activeId;
+  if (!engineManager.engines.length) {
+    const notes = engineManager.notes.length ? `<p class="engine-desc">${svgEscape(engineManager.notes.join(' '))}</p>` : '';
+    list.innerHTML = `<p class="hint-dim">No engine found. Drop a folder in <code>Engine/your-engine/js/your-engine.js</code> and reload.</p>${notes}`;
+    return;
+  }
   list.innerHTML = engineManager.engines.map((e) => {
     const cls = e.status === 'error' ? ' error' : (e.id === activeId ? ' active' : '');
     const badge = e.status === 'ready' ? '<span class="badge ready">Ready</span>'
@@ -547,6 +559,13 @@ function renderEngines() {
       } catch (err) { toast('Cannot use engine: ' + err.message); renderEngines(); }
     };
   });
+}
+
+function describeScan() {
+  const n = engineManager.engines.length;
+  const src = { github: 'auto-detected from GitHub', manifest: 'from manifest', cache: 'from cache' }[engineManager.source] || 'auto-detected';
+  const notes = engineManager.notes.length ? ' — ' + engineManager.notes.join(' ') : '';
+  return `Found ${n} engine(s) ${src}${notes}`;
 }
 
 function loadOptionOverrides() {
@@ -592,11 +611,11 @@ function renderOptions() {
   });
 }
 
-async function reloadRegistry() {
-  const st = $('registryStatus');
-  st.textContent = 'Reloading…';
+async function rescanEngines() {
+  const st = $('scanStatus');
+  st.textContent = 'Scanning…';
   try {
-    await engineManager.loadRegistry();
+    await engineManager.discover();
     await engineManager.validateAll();
     const active = engineManager.getActive();
     if (active && active.status !== 'error') { try { await engineManager.loadEngine(active.id); } catch (_) {} }
@@ -604,7 +623,7 @@ async function reloadRegistry() {
     renderEngines();
     renderOptions();
     updateEngineStatus();
-    st.textContent = `Loaded ${engineManager.engines.length} engine(s)`;
+    st.textContent = describeScan();
   } catch (err) {
     st.textContent = 'Error: ' + err.message;
   }

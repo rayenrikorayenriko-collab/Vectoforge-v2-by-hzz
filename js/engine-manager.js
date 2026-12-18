@@ -1,90 +1,195 @@
 /*
  * Studio Trace — Engine Manager ("Studio Trace Engine Manager")
  * -------------------------------------------------------------------------
- * Loads Engine/registry.json, dynamically imports each registered engine and
- * validates it against the shared engine contract before it can be used. This
- * is the only source of truth for available engines: nothing is auto-detected
- * from the filesystem, so it works on static hosting (GitHub Pages).
+ * Engines are AUTO-DISCOVERED. There is no manual registration step anywhere
+ * in the UI: just drop a folder in the repository like
  *
- * Engine contract (studio-trace-engine/1):
+ *     Engine/YourEngine/js/your-engine.js
+ *
+ * and the engine shows up in Settings, on its own, after a push.
+ *
+ * How discovery works (all sources are tried, results merged + de-duplicated
+ * by module URL, so the same engine found twice is listed once):
+ *
+ *   1. GitHub Contents API — when the app is served from <owner>.github.io the
+ *      owner/repo are inferred from the page URL and the Engine/ directory is
+ *      enumerated live. This is what makes plain folder-dropping work on
+ *      GitHub Pages with zero configuration.
+ *   2. Engine/engines.json — an optional manifest. It is generated
+ *      automatically by tools/scan-engines.mjs (and the bundled GitHub Action),
+ *      never hand-written. Used when the API is unavailable (custom domain,
+ *      rate limit, local development).
+ *
+ * Every discovered module is dynamically imported and validated against the
+ * engine contract BEFORE it can be selected, so an engine that does not load
+ * is shown as unavailable and can never be used as a "fake" choice.
+ *
+ * Engine contract (studio-trace-engine/1) — what your module must export:
+ *
  *   export default {
- *     id, name, version, description,
- *     capabilities?: string[],
- *     defaults?: object,
- *     trace(imageData, options, onProgress) -> VectorDocument | Promise<…>
+ *     id?, name?, version?, description?, capabilities?, defaults?,
+ *     trace(imageData, options, onProgress) -> VectorDocument | Promise<...>
  *   }
  *
- * To add your own engine:
- *   1. create  Engine/YourEngine/js/your-engine.js  exporting the contract above
- *   2. register it in  Engine/registry.json
- *   3. commit & push — it appears in Settings automatically
+ *   imageData = { width, height, data: Uint8ClampedArray (RGBA) }
+ *   onProgress(fraction 0..1, stage) is optional.
+ *
+ * Only trace() is required. The id defaults to the folder name.
  * -------------------------------------------------------------------------
  */
-const DEFAULT_REGISTRY = 'Engine/registry.json';
+const ENGINE_DIR = 'Engine';
+const MANIFEST_URLS = ['Engine/engines.json'];
 const WORKER_URL = 'js/trace-worker.js';
 const STORAGE_KEY = 'studiotrace.engine';
+const CACHE_KEY = 'studiotrace.engines';
 
 export class EngineManager {
   constructor(options = {}) {
-    this.registryUrl = options.registryUrl || DEFAULT_REGISTRY;
     this.workerUrl = options.workerUrl || WORKER_URL;
     this.useWorker = options.useWorker !== false;
-    this.engines = [];          // registry entries (+ status / module)
-    this.registryMeta = null;   // { schema }
+    this.engines = [];          // discovered entries (+ status / module)
     this.activeId = null;
+    this.notes = [];            // human-readable discovery notes for Settings
+    this.source = '';           // which discovery strategy produced the list
     this._listeners = new Set();
     this._worker = null;
     this._workerBroken = false;
     this._jobs = new Map();
     this._jobSeq = 0;
+    this._scanning = null;
   }
 
   onChange(fn) { this._listeners.add(fn); return () => this._listeners.delete(fn); }
   _emit() { for (const fn of this._listeners) fn(this); }
 
-  // ---- registry -----------------------------------------------------------
-  async loadRegistry() {
-    let res;
-    try {
-      res = await fetch(this.registryUrl, { cache: 'no-store' });
-    } catch (e) {
-      throw new Error(`Cannot load ${this.registryUrl}: ${e.message}`);
-    }
-    if (!res.ok) throw new Error(`Cannot load ${this.registryUrl}: HTTP ${res.status}`);
-    const json = await res.json();
-    if (!json || !Array.isArray(json.engines)) throw new Error('registry.json must contain an "engines" array');
-    this.registryMeta = { schema: json.schema || 'unknown' };
+  // ---- discovery ----------------------------------------------------------
+  /** Discover + validate the engine list. Safe to call repeatedly. */
+  discover() {
+    if (this._scanning) return this._scanning;
+    this._scanning = this._doDiscover().finally(() => { this._scanning = null; });
+    return this._scanning;
+  }
 
-    const base = new URL(this.registryUrl, location.href);
-    this.engines = json.engines.map((raw) => this._buildEntry(raw, base));
+  async _doDiscover() {
+    this.notes = [];
+    const byUrl = new Map();
+    const add = (list) => {
+      for (const e of list) {
+        const key = e.url || `id:${e.id}`;
+        if (!byUrl.has(key)) byUrl.set(key, e);
+      }
+    };
+
+    // 1. live GitHub directory listing
+    try {
+      const gh = await this._discoverFromGithub();
+      if (gh.length) { add(gh); this.source = 'github'; }
+    } catch (err) {
+      this.notes.push('GitHub auto-scan unavailable: ' + msg(err));
+    }
+
+    // 2/3. manifest files
+    try {
+      const mf = await this._discoverFromManifests();
+      if (mf.length) { add(mf); if (!this.source) this.source = 'manifest'; }
+    } catch (err) {
+      this.notes.push('Manifest unavailable: ' + msg(err));
+    }
+
+    // 4. last known good list (survives an unavailable API / offline start)
+    if (!byUrl.size) {
+      const cached = readCache();
+      if (cached.length) { add(cached); this.source = 'cache'; this.notes.push('Using cached engine list.'); }
+    }
+
+    this.engines = [...byUrl.values()].sort(
+      (a, b) => (Number(b.builtin) - Number(a.builtin)) || a.name.localeCompare(b.name),
+    );
     this._restoreActive();
+    writeCache(this.engines);
     this._emit();
     return this.engines;
   }
 
-  _buildEntry(raw, base) {
-    const entry = {
-      id: typeof raw.id === 'string' ? raw.id.trim() : '',
-      name: raw.name || raw.id || 'Unnamed engine',
-      version: raw.version || '0.0.0',
-      description: raw.description || '',
-      author: raw.author || '',
-      builtin: !!raw.builtin,
-      capabilities: Array.isArray(raw.capabilities) ? raw.capabilities.slice() : [],
-      defaults: {},
-      status: 'unloaded',   // unloaded | loading | ready | error
-      reason: '',
-      module: null,
-      url: null,
-    };
-    if (!entry.id) { entry.status = 'error'; entry.reason = 'registry entry is missing "id"'; return entry; }
-    if (typeof raw.file !== 'string' || !raw.file.trim()) {
-      entry.status = 'error'; entry.reason = 'registry entry is missing "file"'; return entry;
+  /** Enumerate Engine/ through the GitHub Contents API. */
+  async _discoverFromGithub() {
+    const repo = detectGithubRepo();
+    if (!repo) return [];
+    const enginesPath = repo.base ? `${repo.base}/${ENGINE_DIR}` : ENGINE_DIR;
+
+    const dirs = await ghList(repo, enginesPath);
+    const entries = [];
+    for (const dir of dirs) {
+      if (!dir || dir.type !== 'dir' || !dir.name) continue;
+      const folder = dir.name;
+      let files = [];
+      try { files = await ghList(repo, `${enginesPath}/${folder}/js`); } catch (_) { files = []; }
+      let js = pick(files);
+      if (!js) {
+        try { js = pick(await ghList(repo, `${enginesPath}/${folder}`)); } catch (_) { js = null; }
+      }
+      if (!js) {
+        entries.push(this._buildEntry({ id: folder, name: folder, status: 'error', reason: `no .js file found in Engine/${folder}/js/` }));
+        continue;
+      }
+      const url = new URL(`${repo.name}/${js.path}`, `${location.origin}/`).href;
+      entries.push(this._buildEntry({ id: folder, name: folder, url, source: 'github' }));
+
+      function pick(list) {
+        const files = (list || []).filter((f) => f && f.type === 'file' && /\.js$/i.test(f.name));
+        if (!files.length) return null;
+        const exact = files.find((f) => norm(f.name.replace(/\.js$/i, '')) === norm(folder));
+        if (exact) return exact;
+        const index = files.find((f) => /^index\.js$/i.test(f.name));
+        if (index) return index;
+        return files.length === 1 ? files[0] : null;
+      }
     }
-    try {
-      entry.url = new URL(raw.file, base).href;
-    } catch (e) {
-      entry.status = 'error'; entry.reason = `invalid file path "${raw.file}"`;
+    return entries;
+  }
+
+  /** Read the auto-generated Engine/engines.json manifest. */
+  async _discoverFromManifests() {
+    const entries = [];
+    for (const manifestUrl of MANIFEST_URLS) {
+      let json;
+      try {
+        const res = await fetch(manifestUrl, { cache: 'no-store' });
+        if (!res.ok) continue;
+        json = await res.json();
+      } catch (_) { continue; }
+      if (!json || !Array.isArray(json.engines)) continue;
+      const base = new URL(manifestUrl, location.href);
+      for (const raw of json.engines) {
+        const file = raw.file || raw.url;
+        if (typeof file !== 'string' || !file.trim()) continue;
+        let url;
+        try { url = new URL(file, base).href; } catch (_) { continue; }
+        entries.push(this._buildEntry({ ...raw, url, source: 'manifest' }));
+      }
+    }
+    return entries;
+  }
+
+  _buildEntry(o) {
+    const entry = {
+      id: typeof o.id === 'string' ? o.id.trim() : '',
+      name: o.name || o.id || 'Unnamed engine',
+      version: o.version || '0.0.0',
+      description: o.description || '',
+      author: o.author || '',
+      builtin: !!o.builtin,
+      capabilities: Array.isArray(o.capabilities) ? o.capabilities.slice() : [],
+      defaults: {},
+      url: o.url || null,
+      source: o.source || 'manifest',
+      status: o.status || 'unloaded',   // unloaded | loading | ready | error
+      reason: o.reason || '',
+      module: null,
+    };
+    if (!entry.id) entry.id = idFromUrl(entry.url) || 'engine';
+    if (entry.status !== 'error') {
+      if (!entry.url) { entry.status = 'error'; entry.reason = 'entry has no "file" path'; }
     }
     return entry;
   }
@@ -101,10 +206,10 @@ export class EngineManager {
       const engine = mod && (mod.default || mod);
       validateEngineContract(engine, entry);
       entry.module = engine;
-      entry.version = engine.version || entry.version;
       entry.name = engine.name || entry.name;
+      entry.version = engine.version || entry.version;
       entry.description = engine.description || entry.description;
-      entry.capabilities = engine.capabilities || entry.capabilities;
+      if (Array.isArray(engine.capabilities) && engine.capabilities.length) entry.capabilities = engine.capabilities;
       entry.defaults = engine.defaults || {};
       entry.status = 'ready';
       this._emit();
@@ -117,10 +222,11 @@ export class EngineManager {
     }
   }
 
-  /** Import & validate every engine (used by the Settings panel to show status). */
+  /** Import & validate every discovered engine (used by the Settings panel). */
   async validateAll() {
     const results = [];
     for (const entry of this.engines) {
+      if (entry.status === 'error' && !entry.url) { results.push({ id: entry.id, ok: false, error: entry.reason }); continue; }
       try { await this.loadEngine(entry.id); results.push({ id: entry.id, ok: true }); }
       catch (e) { results.push({ id: entry.id, ok: false, error: entry.reason }); }
     }
@@ -128,7 +234,7 @@ export class EngineManager {
   }
 
   getEntry(id) { return this.engines.find((e) => e.id === id) || null; }
-  /** Engines that actually loaded and can be selected. */
+  /** Engines that did not fail validation. */
   availableEngines() { return this.engines.filter((e) => e.status !== 'error'); }
 
   // ---- active engine ------------------------------------------------------
@@ -136,7 +242,7 @@ export class EngineManager {
     let saved = null;
     try { saved = localStorage.getItem(STORAGE_KEY); } catch (e) { /* ignore */ }
     if (saved && this.getEntry(saved)) this.activeId = saved;
-    if (!this.activeId) {
+    if (!this.activeId || !this.getEntry(this.activeId)) {
       const first = this.engines.find((e) => e.status !== 'error');
       this.activeId = first ? first.id : (this.engines[0] ? this.engines[0].id : null);
     }
@@ -241,12 +347,70 @@ export class EngineManager {
   }
 }
 
+// ---------------------------------------------------------------------------
+// helpers
+// ---------------------------------------------------------------------------
 function validateEngineContract(engine, entry) {
   const where = `engine "${entry.id}"`;
-  if (!engine || typeof engine !== 'object') throw new Error(`${where}: module has no default export object`);
-  if (typeof engine.id !== 'string' || !engine.id) throw new Error(`${where}: missing "id"`);
-  if (engine.id !== entry.id) throw new Error(`${where}: id "${engine.id}" does not match registry id "${entry.id}"`);
-  if (typeof engine.trace !== 'function') throw new Error(`${where}: missing trace() function`);
+  if (!engine || typeof engine !== 'object') throw new Error(`${where}: module does not export an engine object`);
+  if (typeof engine.trace !== 'function') throw new Error(`${where}: missing required trace() function`);
+  if (engine.id !== undefined && typeof engine.id !== 'string') throw new Error(`${where}: "id" must be a string`);
   if (engine.name !== undefined && typeof engine.name !== 'string') throw new Error(`${where}: "name" must be a string`);
   if (engine.version !== undefined && typeof engine.version !== 'string') throw new Error(`${where}: "version" must be a string`);
 }
+
+function norm(s) { return String(s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
+function msg(err) { return String((err && err.message) || err); }
+
+function idFromUrl(url) {
+  if (!url) return '';
+  const m = /\/([^/]+)\/js\/[^/]+$/i.exec(url) || /\/([^/]+)\/[^/]+$/i.exec(url);
+  return m ? m[1] : '';
+}
+
+/** Infer {owner, name, base} from a *.github.io page URL, else null. */
+function detectGithubRepo() {
+  if (typeof location === 'undefined') return null;
+  const m = /^([^.]+)\.github\.io$/i.exec(location.hostname);
+  if (!m) return null;
+  const owner = m[1];
+  const segs = location.pathname.split('/').filter(Boolean);
+  if (segs.length && /\.[A-Za-z0-9]+$/.test(segs[segs.length - 1])) segs.pop(); // drop index.html
+  if (!segs.length) return { owner, name: `${owner}.github.io`, base: '' };
+  const name = segs.shift();
+  return { owner, name, base: segs.join('/') };
+}
+
+async function ghList(repo, path) {
+  const url = `https://api.github.com/repos/${repo.owner}/${repo.name}/contents/` +
+    path.split('/').map(encodeURIComponent).join('/');
+  let res;
+  try {
+    res = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } });
+  } catch (e) {
+    throw new Error(msg(e));
+  }
+  if (res.status === 403 || res.status === 429) throw new Error('GitHub API rate limit reached');
+  if (!res.ok) throw new Error(`GitHub API HTTP ${res.status} for ${path}`);
+  const json = await res.json();
+  return Array.isArray(json) ? json : [];
+}
+
+function readCache() {
+  try {
+    const list = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]');
+    return Array.isArray(list) ? list.map((e) => new EngineManagerEntry(e)) : [];
+  } catch (_) { return []; }
+}
+function writeCache(engines) {
+  try {
+    const slim = engines.filter((e) => e.url).map((e) => ({
+      id: e.id, name: e.name, version: e.version, description: e.description,
+      author: e.author, builtin: e.builtin, capabilities: e.capabilities,
+      url: e.url, source: 'cache', status: 'unloaded', reason: '',
+    }));
+    localStorage.setItem(CACHE_KEY, JSON.stringify(slim));
+  } catch (_) { /* ignore */ }
+}
+/** Minimal shim so cached plain objects behave like entries. */
+function EngineManagerEntry(o) { return { defaults: {}, module: null, status: 'unloaded', reason: '', ...o }; }

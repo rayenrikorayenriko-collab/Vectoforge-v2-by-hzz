@@ -2,8 +2,8 @@
  * Studio Trace — trace worker (module worker)
  * -------------------------------------------------------------------------
  * Heavy tracing runs off the main thread. The worker dynamically imports the
- * engine module listed in Engine/registry.json, validates it against the engine
- * contract, then calls trace() and streams progress back.
+ * engine module discovered by the Engine Manager, validates it against the
+ * engine contract, then calls trace() and streams progress back.
  *
  * Message in : { jobId, engineUrl, imageData:{width,height,data}, options }
  * Message out: { jobId, type:'progress'|'done'|'error', ... }
