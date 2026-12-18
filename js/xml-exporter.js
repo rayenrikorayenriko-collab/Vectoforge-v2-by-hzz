@@ -9,8 +9,9 @@
 // This is the documented representation for non-live (custom/imported) shapes
 // and keeps every region individually editable inside Alight Motion.
 //
-// Automatic grouping (XML export only, never in the web editor) is achieved
-// with <nullobj> group layers whose children reference them via parent="<id>".
+// Everything is exported FLAT: no group layers, no <nullobj>, no parent links.
+// Each traced region becomes its own top-level shape so the objects show up
+// directly in Alight Motion without any nesting.
 // -------------------------------------------------------------------------
 import { pathD, normalizeWinding, toAARRGGBB, xmlEscape } from './util.js';
 
@@ -22,29 +23,6 @@ const AM_DEFAULTS = {
   duration: 3000,
 };
 
-/** Classify an object into one of the XML auto-groups. */
-export function classifyObject(obj, canvasArea) {
-  const area = (obj.meta && obj.meta.area) || (obj.bbox ? obj.bbox.w * obj.bbox.h : 0);
-  if (obj.meta && obj.meta.category === 'text') return 'Text Group';
-  if (area >= canvasArea * 0.5) return 'Background Group';
-  if (area >= canvasArea * 0.05) return 'Main Object Group';
-  if (area >= canvasArea * 0.005) return 'Decoration Group';
-  return 'Detail Group';
-}
-
-const GROUP_ORDER = ['Background Group', 'Main Object Group', 'Decoration Group', 'Detail Group', 'Text Group'];
-
-export function autoGroupObjects(objects, width, height) {
-  const canvasArea = Math.max(1, width * height);
-  const groups = new Map();
-  for (const obj of objects) {
-    const name = classifyObject(obj, canvasArea);
-    if (!groups.has(name)) groups.set(name, []);
-    groups.get(name).push(obj);
-  }
-  return GROUP_ORDER.filter((g) => groups.has(g)).map((name) => ({ name, objects: groups.get(name) }));
-}
-
 const f = (v) => (Math.round((Number(v) || 0) * 1000) / 1000).toString();
 const f6 = (v) => (Number(v) || 0).toFixed(6);
 
@@ -54,7 +32,7 @@ function transformXml(ind, cx, cy, opacity) {
   return `${ind}  <transform>\n${lines.join('\n')}\n${ind}  </transform>`;
 }
 
-function shapeXml(obj, id, parentId, duration, indent) {
+function shapeXml(obj, id, duration, indent) {
   const ind = indent || '  ';
   // centre geometry on the origin; place with <transform>
   const paths = normalizeWinding(obj.paths.map((sp) => JSON.parse(JSON.stringify(sp))));
@@ -78,8 +56,7 @@ function shapeXml(obj, id, parentId, duration, indent) {
     `endTime="${duration}"`,
     `fillType="color"`,
     `mediaFillMode="stretch"`,
-    parentId != null ? `parent="${parentId}"` : null,
-  ].filter(Boolean).join(' ');
+  ].join(' ');
 
   const parts = [`${ind}<shape ${attrs}>`];
   parts.push(transformXml(ind, cx, cy, obj.opacity ?? 1));
@@ -110,7 +87,6 @@ export function buildAmXml(doc, options = {}) {
   const duration = Math.max(1, Math.round(options.duration || AM_DEFAULTS.duration));
   const fps = options.fps || AM_DEFAULTS.fps;
   const title = xmlEscape(options.title || 'Studio Trace Project');
-  const autoGroup = options.autoGroup !== false;
   const bg = doc.background ? toAARRGGBB(doc.background, 1) : '#00000000';
 
   const objects = (doc.objects || []).filter((o) => o.visible !== false).slice().sort((a, b) => a.z - b.z);
@@ -118,33 +94,16 @@ export function buildAmXml(doc, options = {}) {
   const bodyLines = [];
   let nextId = 1;
 
-  if (autoGroup) {
-    const groups = autoGroupObjects(objects, W, H);
-    for (const group of groups) {
-      const gid = nextId++;
-      // A group is a <nullobj> layer; its parts are nested inside it and also
-      // carry parent="<gid>" so the hierarchy survives import in either form.
-      bodyLines.push(`  <nullobj id="${gid}" label="${xmlEscape(group.name)}" startTime="0" endTime="${duration}">`);
-      bodyLines.push(`    <transform>`);
-      bodyLines.push(`      <location value="0.000000,0.000000,0.000000"/>`);
-      bodyLines.push(`    </transform>`);
-      for (const obj of group.objects) {
-        const id = nextId++;
-        bodyLines.push(shapeXml(obj, id, gid, duration, '    '));
-      }
-      bodyLines.push(`  </nullobj>`);
-    }
-  } else {
-    for (const obj of objects) {
-      const id = nextId++;
-      bodyLines.push(shapeXml(obj, id, null, duration, '  '));
-    }
+  // Flat export: every object is a top-level shape, no grouping.
+  for (const obj of objects) {
+    const id = nextId++;
+    bodyLines.push(shapeXml(obj, id, duration, '  '));
   }
 
   const header = `<?xml version="1.0" encoding="UTF-8"?>
 <!-- Created by Studio Trace — Alight Motion XML export
      format ffver="106" · ${xmlEscape(doc.stats && doc.stats.engineName ? doc.stats.engineName : 'HzzTrace v1')}
-     NOTE: vector parts are imported (custom) shapes using <parameter><contour/></parameter>. -->`;
+     NOTE: vector parts are imported (custom) shapes using <parameter><contour/></parameter>; exported flat (no groups). -->`;
 
   const sceneAttrs = [
     `title="${title}"`,
@@ -169,5 +128,3 @@ ${bodyLines.join('\n')}
 </scene>
 `;
 }
-
-export const AM_GROUP_ORDER = GROUP_ORDER;

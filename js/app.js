@@ -477,12 +477,12 @@ function exportSvg() {
 
 function exportXml() {
   if (!objects.doc.objects.length) { toast('Nothing to export — run Trace first'); return; }
-  const xml = buildAmXml(objects.doc, { title: fileBase(), autoGroup: true });
+  const xml = buildAmXml(objects.doc, { title: fileBase() });
   const v = validateAmXml(xml);
   download(fileBase() + '.xml', xml, 'application/xml');
   showReport('Alight Motion XML validation', v, {
     fileName: fileBase() + '.xml',
-    note: 'Vector parts are imported (custom) shapes (<parameter><contour d="…"/></parameter>) and are auto-grouped into Background / Main Object / Decoration / Detail / Text groups via <nullobj> layers. Syntax validity and format compliance are checked here; import into the Alight Motion app itself must be confirmed on-device.',
+    note: 'Vector parts are imported (custom) shapes (<parameter><contour d="…"/></parameter>) exported flat — every region is its own top-level layer, with no groups or <nullobj>. Syntax validity and format compliance are checked here; import into the Alight Motion app itself must be confirmed on-device.',
     elements: v.elements,
   });
   setStatus(`Exported ${fileBase()}.xml · ${v.elements || 0} layers · ${v.compatibilityOk ? 'valid' : 'check warnings'}`);
@@ -519,29 +519,36 @@ function openSettings() {
   $('settingsModal').classList.remove('hidden');
   renderEngines();
   // import + validate every discovered engine so the status shown is real
-  engineManager.validateAll().then(() => { renderEngines(); renderOptions(); updateEngineStatus(); });
+  engineManager.validateAll().then(() => {
+    renderEngines();
+    renderOptions();
+    updateEngineStatus();
+    const scan = $('scanStatus');
+    if (scan) scan.textContent = describeScan();
+  });
 }
 
 function renderEngines() {
   const list = $('engineList');
   if (!list) return;
   const activeId = engineManager.activeId;
-  if (!engineManager.engines.length) {
+  // Engines that fail to load (incompatible) are hidden entirely — as if they
+  // were never discovered — so only engines that actually work are shown.
+  const shown = engineManager.engines.filter((e) => e.status !== 'error');
+  if (!shown.length) {
     const notes = engineManager.notes.length ? `<p class="engine-desc">${svgEscape(engineManager.notes.join(' '))}</p>` : '';
     list.innerHTML = `<p class="hint-dim">No engine found. Drop a folder in <code>engine/your-engine/js/your-engine.js</code> and reload.</p>${notes}`;
     return;
   }
-  list.innerHTML = engineManager.engines.map((e) => {
-    const cls = e.status === 'error' ? ' error' : (e.id === activeId ? ' active' : '');
+  list.innerHTML = shown.map((e) => {
+    const cls = e.id === activeId ? ' active' : '';
     const badge = e.status === 'ready' ? '<span class="badge ready">Ready</span>'
       : e.status === 'loading' ? '<span class="badge loading">Loading…</span>'
-      : e.status === 'error' ? '<span class="badge error">Unavailable</span>'
       : '<span class="badge">Not loaded</span>';
     const tags = (e.capabilities || []).map((c) => `<span class="tag">${svgEscape(c)}</span>`).join('');
-    const reason = e.status === 'error' ? `<p class="engine-desc" style="color:#d63a35">${svgEscape(e.reason)}</p>` : '';
     return `<div class="engine-card${cls}" data-id="${svgEscape(e.id)}">
       <div class="engine-top"><span class="engine-title">${svgEscape(e.name)}</span><span class="engine-ver">v${svgEscape(e.version)}</span>${badge}</div>
-      <p class="engine-desc">${svgEscape(e.description || '')}</p>${reason}
+      <p class="engine-desc">${svgEscape(e.description || '')}</p>
       ${tags ? `<div class="engine-tags">${tags}</div>` : ''}
     </div>`;
   }).join('');
@@ -562,7 +569,7 @@ function renderEngines() {
 }
 
 function describeScan() {
-  const n = engineManager.engines.length;
+  const n = engineManager.availableEngines().length;
   const src = { github: 'auto-detected from GitHub', manifest: 'from manifest', cache: 'from cache' }[engineManager.source] || 'auto-detected';
   const notes = engineManager.notes.length ? ' — ' + engineManager.notes.join(' ') : '';
   return `Found ${n} engine(s) ${src}${notes}`;
