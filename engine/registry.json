@@ -1,32 +1,40 @@
+
 {
   "schema": "studio-trace-registry/1",
   "engines": [
     {
-          id: 'hzztrace-v1',
-    name: 'HzzTrace',
-    version: VERSION,
-    description: 'Adaptive color-segmentation tracer with marching-squares contours, cubic Bézier fitting, shape/corner preservation, subpixel refinement and gradient detection.',
-    capabilities: ['solid-color', 'linear-gradient', 'radial-gradient', 'multi-color', 'transparency', 'text', 'holes', 'corners'],
-    defaults: {
-      colors: 12,
-      detail: 0.9,
-      curveError: 1.4,
-      cornerAngle: 62,
-      alphaThreshold: 16,
-      minArea: 6,
-      maxDim: 1400,
-      gradients: true,
-      smooth: true.
+      "id": "hzztrace-v1",
+      "name": "HzzTrace",
+      "version": "1.0.0",
+      "description": "HzzTrace image tracing engine",
+      "author": "Studio Trace",
+      "file": "Engine/HzzTrace/js/hzztrace.js",
+      "builtin": true,
+      "capabilities": [
+        "solid-color",
+        "linear-gradient",
+        "radial-gradient",
+        "multi-color",
+        "transparency",
+        "text",
+        "holes",
+        "corners"
+      ]
     },
     {
       "id": "silhouette-v1",
       "name": "Silhouette v1",
       "version": "1.0.0",
-      "description": "Single-colour silhouette tracer. Thresholds alpha or luminance and fits polygon or smooth spline paths. A minimal reference engine that shows how to add your own.",
+      "description": "Single-colour silhouette tracer",
       "author": "Studio Trace",
-      "file": "Silhouette/js/silhouette.js",
+      "file": "Engine/Silhouette/js/silhouette.js",
       "builtin": true,
-      "capabilities": ["silhouette", "alpha-mask", "polygon", "mono-color"]
+      "capabilities": [
+        "silhouette",
+        "alpha-mask",
+        "polygon",
+        "mono-color"
+      ]
     }
   ]
 }
