@@ -3,7 +3,7 @@
   "engines": [
     {
       "id": "hzztrace",
-      "name": "HzzTrace",
+      "name": "HzzTrace/js",
       "version": "1.0.0",
       "description": "Adaptive color-segmentation tracer with marching-squares contours, cubic Bezier fitting, corner preservation, subpixel refinement and gradient detection. Built-in default engine.",
       "author": "Studio Trace",
