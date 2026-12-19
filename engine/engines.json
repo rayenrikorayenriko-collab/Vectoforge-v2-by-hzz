@@ -1,8 +1,6 @@
-
-
 {
   "schema": "studio-trace-engines/1",
-  "generated": "2026-12-19T00:00:00.000Z",
+  "generated": "2026-12-18T10:04:36.616Z",
   "engines": [
     {
       "id": "HzzTrace",
@@ -10,9 +8,18 @@
       "file": "HzzTrace/js/hzztrace.js"
     },
     {
-      "id": "HzzTraceV2",
-      "name": "HzzTrace V2",
-      "file": "HzzTracev2/js/hzztrace-v2.js"
+      "id": "FreeAIUnlimitedSVG",
+      "name": "Free.ai — Baidu Unlimited-SVG",
+      "file": "FreeAIUnlimitedSVG/js/freeai-unlimited-svg.js",
+      "version": "1.0.0",
+      "description": "Image-to-SVG using Free.ai hosted Baidu Unlimited-SVG. Requires a private proxy.",
+      "capabilities": [
+        "AI vectorization",
+        "SVG",
+        "multi-colour",
+        "smooth paths"
+      ],
+      "builtin": true
     }
   ]
 }
