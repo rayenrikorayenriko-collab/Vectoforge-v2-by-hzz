@@ -579,8 +579,7 @@ function loadOptionOverrides() {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(OPTS_KEY) || '{}'); } catch (_) { saved = {}; }
   const a = engineManager.getActive();
-  const defaults = a && a.module && a.module.defaults ? a.module.defaults : (a && a.defaults ? a.defaults : {});
-  state.engineOptions = Object.assign({}, defaults, (a && saved[a.id]) ? saved[a.id] : {});
+  state.engineOptions = (a && saved[a.id]) ? Object.assign({}, saved[a.id]) : {};
 }
 
 function saveOptionOverrides() {

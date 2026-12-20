@@ -338,11 +338,6 @@ export class EngineManager {
     const entry = this.getEntry(id);
     const opts = Object.assign({}, entry.defaults, options || {});
 
-    const engineModule = entry.module || await this.loadEngine(entry.id);
-    if (engineModule.mainThreadOnly) {
-      return this._traceOnMainThread(entry, imageData, opts, onProgress);
-    }
-
     const worker = this._ensureWorker();
     if (worker) {
       try {
