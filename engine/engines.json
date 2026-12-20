@@ -1,6 +1,6 @@
 {
   "schema": "studio-trace-engines/1",
-  "generated": "2026-12-18T10:04:36.616Z",
+  "generated": "2026-12-20T01:05:56.519Z",
   "engines": [
     {
       "id": "HzzTrace",
@@ -8,18 +8,24 @@
       "file": "HzzTrace/js/hzztrace.js"
     },
     {
-      "id": "FreeAIUnlimitedSVG",
-      "name": "Free.ai — Baidu Unlimited-SVG",
-      "file": "FreeAIUnlimitedSVG/js/freeai-unlimited-svg.js",
+      "id": "RAYENRIKO",
+      "name": "RAYENRIKO",
+      "file": "RAYENRIKO/js/rayenriko.js",
       "version": "1.0.0",
-      "description": "Image-to-SVG using Free.ai hosted Baidu Unlimited-SVG. Requires a private proxy.",
+      "description": "Precision tracing with gradient analysis, micro-detail preservation and subpixel vector contours.",
       "capabilities": [
-        "AI vectorization",
-        "SVG",
-        "multi-colour",
-        "smooth paths"
+        "color",
+        "gradient-analysis",
+        "micro-detail",
+        "subpixel",
+        "corner-preservation"
       ],
-      "builtin": true
+      "defaults": {
+        "colorCount": 48,
+        "detail": 0.9,
+        "minRegionArea": 1,
+        "detectGradients": true
+      }
     }
   ]
 }
