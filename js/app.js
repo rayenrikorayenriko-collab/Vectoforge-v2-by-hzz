@@ -546,14 +546,14 @@ function renderEngines() {
       : e.status === 'loading' ? '<span class="badge loading">Loading…</span>'
       : '<span class="badge">Not loaded</span>';
     const tags = (e.capabilities || []).map((c) => `<span class="tag">${svgEscape(c)}</span>`).join('');
-    return `<div class="engine-card${cls}" data-id="${svgEscape(e.id)}">
+    return `<div class="engine-card${cls}" data-id="${svgEscape(e.id)}" role="button" tabindex="0" aria-pressed="${e.id === activeId ? 'true' : 'false'}">
       <div class="engine-top"><span class="engine-title">${svgEscape(e.name)}</span><span class="engine-ver">v${svgEscape(e.version)}</span>${badge}</div>
       <p class="engine-desc">${svgEscape(e.description || '')}</p>
       ${tags ? `<div class="engine-tags">${tags}</div>` : ''}
     </div>`;
   }).join('');
   list.querySelectorAll('.engine-card').forEach((card) => {
-    card.onclick = async () => {
+    const chooseEngine = async () => {
       const entry = engineManager.getEntry(card.dataset.id);
       if (!entry || entry.status === 'error') { toast(entry ? `Unavailable: ${entry.reason}` : 'Unknown engine'); return; }
       try {
@@ -565,14 +565,16 @@ function renderEngines() {
         toast(`Engine: ${entry.name}`);
       } catch (err) { toast('Cannot use engine: ' + err.message); renderEngines(); }
     };
+    card.onclick = chooseEngine;
+    card.onkeydown = (event) => {
+      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); chooseEngine(); }
+    };
   });
 }
 
 function describeScan() {
   const n = engineManager.availableEngines().length;
-  const src = { github: 'auto-detected from GitHub', manifest: 'from manifest', cache: 'from cache' }[engineManager.source] || 'auto-detected';
-  const notes = engineManager.notes.length ? ' — ' + engineManager.notes.join(' ') : '';
-  return `Found ${n} engine(s) ${src}${notes}`;
+  return `${n} engine tersedia`;
 }
 
 function loadOptionOverrides() {

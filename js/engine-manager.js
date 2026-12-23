@@ -13,13 +13,7 @@
  * How discovery works (all sources are tried, results merged + de-duplicated
  * by module URL, so the same engine found twice is listed once):
  *
- *   1. GitHub Contents API — the engine folder is enumerated live for every
- *      dropped subfolder. The owner/repo are inferred from the page URL on
- *      GitHub Pages, or taken from DEFAULT_REPO everywhere else (Vercel, …).
- *   2. engine/engines.json — an optional manifest. It is generated
- *      automatically by tools/scan-engines.mjs (and the bundled GitHub Action),
- *      never hand-written. Used when the API is unavailable (rate limit,
- *      offline, local development).
+ *   engine/engines.json — generated from the bundled engine folders.
  *
  * Every discovered module is dynamically imported and validated against the
  * engine contract BEFORE it can be selected, so an engine that does not load
@@ -41,14 +35,12 @@
 // The engine folder is auto-detected: any name that reads "engine"
 // (engine, Engine, ENGINE, …) is accepted, so a dropped folder is never
 // missed just because of letter casing.
-const ENGINE_DIR_CANDIDATES = ['engine', 'Engine'];
-const MANIFEST_URLS = ['engine/engines.json', 'Engine/engines.json'];
+const MANIFEST_URLS = ['engine/engines.json'];
 
 // Optional: when the app is NOT served from *.github.io (e.g. Vercel, Netlify,
 // a custom domain) the owner/repo cannot be inferred from the page URL. Set it
 // here once and live folder enumeration keeps working everywhere. Leave null to
 // rely on the *.github.io detection + the engines.json manifest only.
-const DEFAULT_REPO = { owner: 'rayenrikorayenriko-collab', name: 'Vectoforge-v2-by-hzz', base: '' };
 
 const WORKER_URL = 'js/trace-worker.js';
 const STORAGE_KEY = 'studiotrace.engine';
@@ -84,99 +76,25 @@ export class EngineManager {
 
   async _doDiscover() {
     this.notes = [];
-    const byUrl = new Map();
-    const add = (list) => {
-      for (const e of list) {
-        const key = e.url || `id:${e.id}`;
-        if (!byUrl.has(key)) byUrl.set(key, e);
-      }
-    };
-
-    // 1. live GitHub directory listing
+    this.source = 'manifest';
+    let entries = [];
     try {
-      const gh = await this._discoverFromGithub();
-      if (gh.length) { add(gh); this.source = 'github'; }
-    } catch (err) {
-      this.notes.push('GitHub auto-scan unavailable: ' + msg(err));
-    }
-
-    // 2/3. manifest files
-    try {
-      const mf = await this._discoverFromManifests();
-      if (mf.length) { add(mf); if (!this.source) this.source = 'manifest'; }
-    } catch (err) {
-      this.notes.push('Manifest unavailable: ' + msg(err));
-    }
-
-    // 4. last known good list (survives an unavailable API / offline start)
-    if (!byUrl.size) {
+      entries = await this._discoverFromManifests();
+    } catch (_) { entries = []; }
+    // The bundled manifest is the deployment source of truth. Use cache only
+    // when it cannot be fetched (for example, opening the app offline).
+    if (!entries.length) {
       const cached = readCache();
-      if (cached.length) { add(cached); this.source = 'cache'; this.notes.push('Using cached engine list.'); }
+      if (cached.length) {
+        entries = cached;
+        this.source = 'cache';
+      }
     }
-
-    this.engines = [...byUrl.values()].sort(
-      (a, b) => (Number(b.builtin) - Number(a.builtin)) || a.name.localeCompare(b.name),
-    );
+    this.engines = entries.sort((a,b) => (Number(b.builtin)-Number(a.builtin)) || a.name.localeCompare(b.name));
     this._restoreActive();
     writeCache(this.engines);
     this._emit();
     return this.engines;
-  }
-
-  /**
-   * Enumerate the engine folder live through the GitHub Contents API.
-   *
-   * The folder name is auto-detected: the repo root is listed and any entry
-   * whose name reads "engine" (engine, Engine, ENGINE …) is used, so dropping
-   * a folder in `engine/` just works — no renaming, no registration. Every
-   * subfolder inside it is then enumerated, so each dropped engine is picked up.
-   */
-  async _discoverFromGithub() {
-    const repo = detectGithubRepo();
-    if (!repo) return [];
-
-    // 1. locate the engine folder at the repo root (case-insensitive)
-    const rootPath = repo.base || '';
-    let engineDir = null;
-    let rootErr = null;
-    try {
-      const root = await ghList(repo, rootPath);
-      const hit = (root || []).find((d) => d && d.type === 'dir' && norm(d.name) === 'engine');
-      if (hit) engineDir = hit.name;
-    } catch (e) { rootErr = e; }
-    if (!engineDir) {
-      for (const cand of ENGINE_DIR_CANDIDATES) {
-        try { await ghList(repo, joinPath(rootPath, cand)); engineDir = cand; break; } catch (_) { /* try next */ }
-      }
-    }
-    if (!engineDir) {
-      if (rootErr) this.notes.push('GitHub auto-scan unavailable: ' + msg(rootErr));
-      return [];
-    }
-    this.engineDir = engineDir;
-
-    // 2. enumerate every folder inside the engine folder
-    const enginesPath = joinPath(rootPath, engineDir);
-    const dirs = await ghList(repo, enginesPath);
-    const entries = [];
-    for (const dir of dirs) {
-      if (!dir || dir.type !== 'dir' || !dir.name || dir.name.startsWith('.')) continue;
-      const folder = dir.name;
-      let files = [];
-      try { files = await ghList(repo, joinPath(enginesPath, folder, 'js')); } catch (_) { files = []; }
-      let js = pick(files, folder);
-      if (!js) {
-        try { js = pick(await ghList(repo, joinPath(enginesPath, folder)), folder); } catch (_) { js = null; }
-      }
-      if (!js) {
-        entries.push(this._buildEntry({ id: folder, name: folder, status: 'error', reason: `no .js file found in ${engineDir}/${folder}/js/` }));
-        continue;
-      }
-      const url = resolveEngineUrl(repo, js.path);
-      entries.push(this._buildEntry({ id: folder, name: folder, url, source: 'github' }));
-    }
-    if (entries.length) this.notes.push(`Detected engine folder "${engineDir}/".`);
-    return entries;
   }
 
   /** Read the auto-generated engine/engines.json manifest. */
@@ -211,7 +129,7 @@ export class EngineManager {
       author: o.author || '',
       builtin: !!o.builtin,
       capabilities: Array.isArray(o.capabilities) ? o.capabilities.slice() : [],
-      defaults: {},
+      defaults: o.defaults && typeof o.defaults === 'object' ? { ...o.defaults } : {},
       url: o.url || null,
       source: o.source || 'manifest',
       status: o.status || 'unloaded',   // unloaded | loading | ready | error
@@ -392,83 +310,6 @@ function validateEngineContract(engine, entry) {
 
 function norm(s) { return String(s).toLowerCase().replace(/[^a-z0-9]/g, ''); }
 function msg(err) { return String((err && err.message) || err); }
-
-/** Pick the engine entry .js file from a GitHub listing for one folder. */
-function pick(list, folder) {
-  const only = (list || []).filter((f) => f && f.type === 'file' && /\.js$/i.test(f.name));
-  if (!only.length) return null;
-  const exact = only.find((f) => norm(f.name.replace(/\.js$/i, '')) === norm(folder));
-  if (exact) return exact;
-  const index = only.find((f) => /^index\.js$/i.test(f.name));
-  if (index) return index;
-  return only.length === 1 ? only[0] : null;
-}
-
-function idFromUrl(url) {
-  if (!url) return '';
-  const m = /\/([^/]+)\/js\/[^/]+$/i.exec(url) || /\/([^/]+)\/[^/]+$/i.exec(url);
-  return m ? m[1] : '';
-}
-
-/**
- * Work out which GitHub repository hosts this app.
- *   - On *.github.io the owner/repo are inferred from the page URL.
- *   - Everywhere else (Vercel, Netlify, custom domain, localhost) the page URL
- *     carries no repo information, so the configured DEFAULT_REPO is used.
- * Returns null when nothing can be determined.
- */
-function detectGithubRepo() {
-  if (typeof location !== 'undefined') {
-    const m = /^([^.]+)\.github\.io$/i.exec(location.hostname);
-    if (m) {
-      const owner = m[1];
-      const segs = location.pathname.split('/').filter(Boolean);
-      if (segs.length && /\.[A-Za-z0-9]+$/.test(segs[segs.length - 1])) segs.pop(); // drop index.html
-      if (!segs.length) return { owner, name: `${owner}.github.io`, base: '' };
-      const name = segs.shift();
-      return { owner, name, base: segs.join('/') };
-    }
-  }
-  return DEFAULT_REPO ? Object.assign({}, DEFAULT_REPO) : null;
-}
-
-/** Directory the app is served from (always ends with "/"). */
-function appBaseDir() {
-  if (typeof location === 'undefined') return '/';
-  const p = location.pathname || '/';
-  const dir = p.endsWith('/') ? p : p.replace(/[^/]*$/, '');
-  return dir || '/';
-}
-
-/**
- * Turn a repo-relative path (as returned by the GitHub API) into a URL on this
- * deployment, so it resolves correctly on GitHub Pages, Vercel or a subpath.
- */
-function resolveEngineUrl(repo, pathRelRepo) {
-  let rel = String(pathRelRepo || '');
-  const base = (repo && repo.base ? repo.base : '').replace(/\/+$/, '');
-  if (base && (rel === base || rel.startsWith(base + '/'))) rel = rel.slice(base.length).replace(/^\/+/, '');
-  return new URL(rel, location.origin + appBaseDir()).href;
-}
-
-function joinPath() {
-  return Array.prototype.slice.call(arguments).filter(Boolean).join('/');
-}
-
-async function ghList(repo, path) {
-  const p = (path || '').split('/').filter(Boolean).map(encodeURIComponent).join('/');
-  const url = `https://api.github.com/repos/${repo.owner}/${repo.name}/contents/${p}`;
-  let res;
-  try {
-    res = await fetch(url, { headers: { Accept: 'application/vnd.github+json' } });
-  } catch (e) {
-    throw new Error(msg(e));
-  }
-  if (res.status === 403 || res.status === 429) throw new Error('GitHub API rate limit reached');
-  if (!res.ok) throw new Error(`GitHub API HTTP ${res.status} for ${path}`);
-  const json = await res.json();
-  return Array.isArray(json) ? json : [];
-}
 
 function readCache() {
   try {
